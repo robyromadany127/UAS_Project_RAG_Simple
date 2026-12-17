@@ -1,0 +1,27 @@
+services:
+  gateway:
+    # Di VPS produksi, akses publik masuk lewat Caddy HTTPS (port 80/443).
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: uas-rag-caddy
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 64m
+    networks:
+      - rag-net
+
+volumes:
+  caddy_data:
+  caddy_config:

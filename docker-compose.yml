@@ -1,0 +1,127 @@
+services:
+  nlp-engine:
+    build:
+      context: .
+      dockerfile: nlp-engine/Dockerfile
+      args:
+        INSTALL_TOKENIZER: ${INSTALL_TOKENIZER:-false}
+    container_name: uas-nlp-engine
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /app/data
+      MODELS_DIR: /app/models
+      ENABLE_INDOBERT_TOKENIZER: ${ENABLE_INDOBERT_TOKENIZER:-false}
+      QDRANT_URL: http://qdrant:6333
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      QDRANT_AUTO_INDEX_MAX_DOCS: ${QDRANT_AUTO_INDEX_MAX_DOCS:-5000}
+    volumes:
+      - ${MODELS_HOST_PATH:-./models}:/app/models
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${NLP_MEM_LIMIT:-4g}
+    networks:
+      - rag-net
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: uas-rag-qdrant
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    mem_limit: 512m
+    networks:
+      - rag-net
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: uas-rag-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 5m
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - rag-net
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: uas-rag-ollama-init
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for m in "$${OLLAMA_MODEL}" "$${OLLAMA_EMBED_MODEL}"; do
+          if [ -n "$${m}" ]; then
+            if ollama list | grep -q "^$${m}"; then
+              echo "Model $${m} sudah tersedia di volume Ollama."
+            else
+              echo "Mengunduh model $${m}..."
+              ollama pull "$${m}"
+            fi
+          fi
+        done
+    networks:
+      - rag-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: uas-rag-gateway
+    restart: unless-stopped
+    depends_on:
+      nlp-engine:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      NLP_ENGINE_URL: http://nlp-engine:8000
+      SETTINGS_FILE: /app/data/gateway_settings.json
+      USE_OLLAMA: ${USE_OLLAMA:-false}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      USE_SEMANTIC_RERANK: ${USE_SEMANTIC_RERANK:-true}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      MIN_RELEVANCE_SCORE: ${MIN_RELEVANCE_SCORE:-12}
+      LLM_PROVIDER: ${LLM_PROVIDER:-extractive}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-300}
+      CACHE_MAX_ENTRIES: ${CACHE_MAX_ENTRIES:-500}
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-60}
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "${PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 128m
+    networks:
+      - rag-net
+
+volumes:
+  ollama_data:
+  qdrant_data:
+
+networks:
+  rag-net:
+    driver: bridge

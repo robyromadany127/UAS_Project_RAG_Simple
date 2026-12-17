@@ -1,0 +1,11 @@
+id,text
+1,"Perkembangan kecerdasan buatan dan pemrosesan bahasa alami di Indonesia mengalami peningkatan yang sangat pesat."
+2,"Universitas Pamulang terus mendorong mahasiswa program magister untuk melakukan penelitian di bidang temu balik informasi."
+3,"Algoritma Term Frequency dan Document Frequency digunakan untuk menentukan kata kunci yang paling representatif dalam dokumen."
+4,"Model prapelatihan IndoBERT dirancang khusus untuk memahami karakteristik dan morfologi bahasa Indonesia baku."
+5,"Sistem temu balik informasi modern memanfaatkan struktur data inverted index untuk mempercepat pencarian jutaan artikel ilmiah."
+6,"Penelitian ilmiah yang terindeks pada basis data Scopus memerlukan tinjauan pustaka yang mendalam dan metodologi yang valid."
+7,"Ekstraksi fitur kata menggunakan TF-IDF membantu menyaring kata tugas umum dan menonjolkan istilah spesifik bidang ilmu."
+8,"Struktur data posting list mencatat nomor dokumen dan frekuensi kemunculan kata secara efisien tanpa membebani memori komputer."
+9,"Normalisasi teks mencakup tahap case folding, pembersihan tanda baca, penghapusan stopword, dan proses stemming kata dasar."
+10,"Evaluasi kinerja mesin pencari dapat diukur menggunakan metrik precision, recall, dan f1-score pada kumpulan data uji."

@@ -1,0 +1,15 @@
+**/__pycache__/
+**/*.pyc
+**/.gitkeep
+**/venv/
+models/*.joblib
+models/model_registry.json
+data/Data/
+data/raw_corpus/*
+!data/raw_corpus/.gitkeep
+data/gateway_settings.json
+*.doc
+*.docx
+*.pdf
+.env
+.git

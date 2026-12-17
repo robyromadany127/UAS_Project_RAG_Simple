@@ -1,0 +1,35 @@
+# Konfigurasi & state lokal
+.env
+data/gateway_settings.json
+
+# Dataset mentah berukuran besar & korpus unggahan lokal
+data/Data/
+data/raw_corpus/*
+!data/raw_corpus/.gitkeep
+
+# Artefak model terlatih (otomatis dibuat ulang dari template saat startup)
+models/*.joblib
+models/model_registry.json
+
+# Dokumen laporan Word & PDF (tidak dinaikkan ke repo)
+*.doc
+*.docx
+*.pdf
+
+# Python & virtual environment
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+venv/
+.venv/
+
+# Go build artifacts
+gateway/gateway
+*.exe
+
+# Log, file sementara, arsip ZIP, dan metadata OS
+*.log
+*.tmp
+*.zip
+.DS_Store
+Thumbs.db

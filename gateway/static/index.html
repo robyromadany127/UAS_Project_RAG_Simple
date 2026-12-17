@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UAS Full Hybrid RAG — Go Gateway + Python NLP + Qdrant + Ollama</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <h1>UAS Full Hybrid RAG Dashboard</h1>
+        <p class="subtitle">Go SSE Gateway &bull; Python NLP + PDF/DOCX &bull; Qdrant Vector DB &bull; Ollama Rerank &amp; LLM</p>
+      </div>
+      <div class="status-pills">
+        <span id="pillGateway" class="pill pill-muted">Gateway: Memeriksa...</span>
+        <span id="pillModel" class="pill pill-muted">Model: Memeriksa...</span>
+        <span id="pillQdrant" class="pill pill-muted">Qdrant: -</span>
+        <span id="pillProvider" class="pill pill-accent">LLM: -</span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="ragTab">1. RAG Assistant &amp; Analisis NLP</button>
+      <button type="button" class="tab-btn" data-tab="corpusTab">2. Kelola Korpus &amp; PDF/DOCX</button>
+      <button type="button" class="tab-btn" data-tab="metricsTab">3. Pengaturan LLM &amp; Metrik VPS</button>
+      <button type="button" class="tab-btn" data-tab="evalTab">4. Evaluasi &amp; Benchmark RAG</button>
+    </nav>
+
+    <!-- TAB 1: RAG ASSISTANT -->
+    <section id="ragTab" class="tab-panel active">
+      <div class="card">
+        <form id="ragForm">
+          <label for="queryInput" class="field-label">Ajukan Pertanyaan atau Masukkan Kalimat Uji NLP:</label>
+          <textarea id="queryInput" rows="3" placeholder="Contoh: gmn dampak kecerdasan buatan di indonesia? atau harga beras dan sembako naik..."></textarea>
+
+          <div class="controls-row">
+            <label class="inline-control">
+              <span>Top-K</span>
+              <select id="topKSelect">
+                <option value="3">3</option>
+                <option value="5" selected>5</option>
+                <option value="8">8</option>
+                <option value="10">10</option>
+              </select>
+            </label>
+
+            <label class="inline-control">
+              <span>Filter Sumber</span>
+              <select id="sourceFilterSelect">
+                <option value="">Semua Sumber</option>
+              </select>
+            </label>
+
+            <label class="checkbox-control">
+              <input type="checkbox" id="useNormCheck" checked>
+              <span>Normalisasi Slang/Typo</span>
+            </label>
+
+            <label class="checkbox-control">
+              <input type="checkbox" id="removeStopCheck" checked>
+              <span>Buang Stopword Query</span>
+            </label>
+
+            <label class="checkbox-control">
+              <input type="checkbox" id="useStemExpCheck" checked>
+              <span>Ekspansi Akar Kata (Sastrawi)</span>
+            </label>
+
+            <label class="checkbox-control">
+              <input type="checkbox" id="hybridRerankCheck" checked>
+              <span>Char N-gram Rerank</span>
+            </label>
+
+            <label class="checkbox-control">
+              <input type="checkbox" id="useIndoBERTCheck" checked>
+              <span>IndoBERT Subword Rerank</span>
+            </label>
+
+            <label class="checkbox-control">
+              <input type="checkbox" id="useSemanticCheck" checked>
+              <span>Semantic Rerank (Ollama)</span>
+            </label>
+
+            <label class="checkbox-control ollama-quick-pill">
+              <input type="checkbox" id="useOllamaQuickCheck">
+              <span>Pakai Ollama (Stream SSE)</span>
+            </label>
+
+            <button type="submit" id="btnAsk" class="btn btn-primary">Proses RAG</button>
+          </div>
+
+          <div class="sample-chips">
+            <span class="chip-label">Contoh Cepat:</span>
+            <button type="button" class="chip" data-sample="gmn dampak kecerdasan buatan di indonesia?">Kecerdasan Buatan (Slang)</button>
+            <button type="button" class="chip" data-sample="kenaikan harga bbm terhadap inflasi dan sembako">BBM &amp; Inflasi</button>
+            <button type="button" class="chip" data-sample="perkembangan ekonomi digital dan umkm indonesia">Ekonomi Digital</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="ragLoading" class="card loading-box hidden">
+        <div class="spinner"></div>
+        <span id="ragLoadingText">Menjalankan normalisasi NLP, temu balik hybrid, dan sintesis RAG...</span>
+      </div>
+
+      <div id="ragError" class="alert alert-error hidden"></div>
+
+      <div id="ragResults" class="hidden">
+        <div class="card answer-card">
+          <div class="card-head">
+            <h2>Jawaban RAG Terverifikasi (Grounded)</h2>
+            <div class="badges-row">
+              <span id="badgeProvider" class="badge badge-info">-</span>
+              <span id="badgeConfidence" class="badge badge-success">-</span>
+              <span id="badgeRerank" class="badge badge-muted">-</span>
+              <span id="badgeCache" class="badge badge-muted">-</span>
+              <span id="badgeLatency" class="badge badge-muted">-</span>
+            </div>
+          </div>
+          <div id="pipelineContribBar" class="contrib-bar"></div>
+          <div id="answerWarning" class="alert alert-warn hidden"></div>
+          <div id="answerBody" class="answer-body"></div>
+          <div id="queryMeta" class="query-meta"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Dokumen Referensi Korpus (Top-K)</h2>
+            <span id="docsCountInfo" class="muted-text"></span>
+          </div>
+          <div id="retrievedList" class="retrieved-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Visualisasi Analisis Jawaban &amp; Kontribusi Pipeline</h2>
+          <div class="grid-two">
+            <div class="chart-panel">
+              <h3>Kontribusi Skor Multi-Stage Top-K Dokumen</h3>
+              <div id="chartScoreBreakdown"></div>
+            </div>
+            <div class="chart-panel">
+              <h3>Bobot TF-IDF per Term Query</h3>
+              <div id="chartTfidf"></div>
+            </div>
+          </div>
+          <div class="chart-panel" style="margin-top: 14px;">
+            <h3>Breakdown Latensi Pipeline (ms)</h3>
+            <div id="chartLatency"></div>
+          </div>
+        </div>
+
+        <details class="card accordion">
+          <summary>Analisis Pembobotan TF-IDF &amp; Inverted Index (Posting List)</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Term</th>
+                  <th>TF</th>
+                  <th>DF</th>
+                  <th>DF%</th>
+                  <th>IDF</th>
+                  <th>TF-IDF</th>
+                  <th>Kategori</th>
+                  <th>Sampel Posting List</th>
+                </tr>
+              </thead>
+              <tbody id="tfidfTableBody"></tbody>
+            </table>
+          </div>
+        </details>
+
+        <details class="card accordion">
+          <summary>Tahapan Prapemrosesan NLP (Step-by-Step)</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 24%;">Tahapan</th>
+                  <th style="width: 38%;">Keterangan</th>
+                  <th style="width: 38%;">Hasil Transformasi</th>
+                </tr>
+              </thead>
+              <tbody id="pipelineTableBody"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- TAB 2: CORPUS & MODEL MANAGEMENT -->
+    <section id="corpusTab" class="tab-panel">
+      <div class="grid-two">
+        <div class="card">
+          <h2>Model Aktif &amp; Template Korpus</h2>
+          <div class="model-switcher">
+            <select id="modelSelect" class="input-select"></select>
+            <button type="button" id="btnSwitchModel" class="btn btn-primary">Aktifkan Model</button>
+          </div>
+          <p class="muted-text" style="margin-top: 12px;">Unduh format template baku atau unggah langsung file <strong>.PDF / .DOCX</strong>:</p>
+          <div class="btn-group">
+            <a href="/api/download-template/txt" class="btn btn-secondary">Template .TXT</a>
+            <a href="/api/download-template/csv" class="btn btn-secondary">Template .CSV</a>
+            <a href="/api/download-template/json" class="btn btn-secondary">Template .JSON</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Latih / Tambah Dokumen (.PDF, .DOCX, .TXT, .CSV, .JSON)</h2>
+          <form id="trainForm">
+            <label class="field-label" for="corpusFile">Pilih File Dokumen / Korpus</label>
+            <input type="file" id="corpusFile" accept=".txt,.csv,.json,.jsonl,.pdf,.docx" required class="file-input">
+
+            <div class="radio-row">
+              <label><input type="radio" name="train_mode" value="new" checked> Buat Model Baru</label>
+              <label><input type="radio" name="train_mode" value="append"> Append ke Model Aktif</label>
+            </div>
+
+            <div class="grid-two" style="gap: 10px; margin-bottom: 10px;">
+              <div>
+                <label class="field-label" for="chunkSizeInput">Chunk Size (karakter)</label>
+                <input type="number" id="chunkSizeInput" class="input-text" value="500" min="150" max="2000">
+              </div>
+              <div>
+                <label class="field-label" for="chunkOverlapInput">Chunk Overlap</label>
+                <input type="number" id="chunkOverlapInput" class="input-text" value="100" min="0" max="500">
+              </div>
+            </div>
+
+            <div id="modelNameWrap">
+              <label class="field-label" for="modelNameInput">Nama Model</label>
+              <input type="text" id="modelNameInput" class="input-text" placeholder="contoh: sop_kampus_2026">
+            </div>
+
+            <button type="submit" id="btnTrain" class="btn btn-primary" style="width: 100%; margin-top: 12px;">
+              Mulai Ingestion, Chunking &amp; Indexing
+            </button>
+          </form>
+
+          <div id="trainProgressBox" class="progress-box hidden">
+            <div class="progress-top">
+              <span id="trainStatusText">Mempersiapkan...</span>
+              <strong id="trainPercentText">0%</strong>
+            </div>
+            <div class="progress-track">
+              <div id="trainProgressFill" class="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- POST-UPLOAD TRAINING REPORT & CHARTS -->
+      <div id="postUploadReportCard" class="card hidden">
+        <div class="card-head">
+          <h2>Laporan &amp; Grafik Proses Upload Terakhir</h2>
+          <span id="postUploadBadge" class="badge badge-success">-</span>
+        </div>
+        <div id="postUploadKpis" class="stats-grid-4"></div>
+        <div class="grid-two" style="margin-top: 14px;">
+          <div class="chart-panel">
+            <h3>Durasi per Tahapan Proses (detik)</h3>
+            <div id="chartUploadStages"></div>
+          </div>
+          <div class="chart-panel">
+            <h3>Distribusi Baris Data (Input vs Duplikat)</h3>
+            <div id="chartUploadRows"></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tahapan Proses</th>
+                <th>Durasi (detik)</th>
+                <th>Porsi Waktu</th>
+              </tr>
+            </thead>
+            <tbody id="postUploadStageTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Daftar Model Tersimpan</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nama File Model</th>
+                <th>Chunk / Dok</th>
+                <th>Fitur Vocab</th>
+                <th>Vector Qdrant</th>
+                <th>Ukuran</th>
+                <th>Diperbarui</th>
+                <th>Status</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="modelsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- MODAL MULTI-DETAIL PROSES TRAINING & APPEND -->
+      <div id="processDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card">
+          <div class="card-head">
+            <div>
+              <h2 id="modalModelTitle">Detail Proses Model</h2>
+              <p id="modalModelSubtitle" class="muted-text" style="margin: 2px 0 0;"></p>
+            </div>
+            <button type="button" id="btnCloseDetailModal" class="btn btn-secondary btn-sm">Tutup</button>
+          </div>
+
+          <div id="modalEmptyHistory" class="alert alert-warn hidden">
+            Model ini dibuat sebelum fitur pencatatan detail proses diaktifkan (atau belum memiliki riwayat unggahan baru). Lakukan pelatihan baru atau <strong>Append</strong> untuk melihat grafik riwayat lengkap.
+          </div>
+
+          <div id="modalHistoryContent" class="hidden">
+            <div class="chart-panel" style="margin-bottom: 14px;">
+              <h3>Perbandingan Antar Run (New &amp; Append)</h3>
+              <div id="chartModalHistory"></div>
+            </div>
+
+            <div style="margin-bottom: 12px;">
+              <span class="field-label">Pilih Riwayat Proses (Run) untuk Detail Grafik:</span>
+              <div id="modalRunPills" class="sample-chips" style="border-top: none; padding-top: 4px; margin-top: 4px;"></div>
+            </div>
+
+            <div id="modalRunKpis" class="stats-grid-4"></div>
+
+            <div class="grid-two" style="margin-top: 14px;">
+              <div class="chart-panel">
+                <h3>Durasi per Tahapan Run Terpilih</h3>
+                <div id="chartModalStages"></div>
+              </div>
+              <div class="chart-panel">
+                <h3>Distribusi Baris Run Terpilih</h3>
+                <div id="chartModalRows"></div>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tahapan Proses</th>
+                    <th>Durasi (detik)</th>
+                    <th>Porsi Waktu</th>
+                  </tr>
+                </thead>
+                <tbody id="modalStageTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SETTINGS, METRICS & ARCHITECTURE -->
+    <section id="metricsTab" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>Pengaturan Generator &amp; Semantic Reranking (Persisten)</h2>
+          <span id="ollamaStatusBadge" class="badge badge-muted">Ollama: Memeriksa...</span>
+        </div>
+
+        <div class="settings-row">
+          <label class="toggle-switch">
+            <input type="checkbox" id="useOllamaToggle">
+            <span class="toggle-slider"></span>
+            <span class="toggle-text">
+              <strong>Pakai Ollama (Docker Lokal)</strong> — <span id="ollamaModeDesc">Nonaktif (Mode Extractive Cepat &amp; Rp 0)</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="settings-row" style="margin-top: 10px;">
+          <label class="toggle-switch">
+            <input type="checkbox" id="useSemanticToggle" checked>
+            <span class="toggle-slider"></span>
+            <span class="toggle-text">
+              <strong>Stage-2 Semantic Rerank via Ollama Embedding</strong> — menyaring Top kandidat TF-IDF menggunakan makna semantik (RRF)
+            </span>
+          </label>
+        </div>
+
+        <div class="grid-three" style="margin-top: 12px;">
+          <div>
+            <label class="field-label" for="ollamaModelInput">Model Chat Ollama</label>
+            <input type="text" id="ollamaModelInput" class="input-text" placeholder="qwen2.5:1.5b">
+          </div>
+          <div>
+            <label class="field-label" for="embedModelInput">Model Embedding Ollama</label>
+            <input type="text" id="embedModelInput" class="input-text" placeholder="nomic-embed-text">
+            <div class="sample-chips" style="border-top: none; padding-top: 6px; margin-top: 4px;">
+              <button type="button" class="chip embed-preset" data-embed="nomic-embed-text">nomic-embed-text (cepat)</button>
+              <button type="button" class="chip embed-preset" data-embed="bge-m3">bge-m3 (multilingual ID)</button>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="minScoreInput">Ambang Relevansi Minimum (%)</label>
+            <input type="number" id="minScoreInput" class="input-text" min="0" max="100" step="0.5" value="12">
+          </div>
+        </div>
+
+        <div id="ollamaInstalledChips" class="sample-chips" style="border-top: none; padding-top: 8px; margin-top: 8px;"></div>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;">
+          <button type="button" id="btnSaveSettings" class="btn btn-primary" style="margin-left: 0;">Simpan Pengaturan</button>
+          <button type="button" id="btnPullOllama" class="btn btn-secondary">Tarik Model Chat</button>
+          <button type="button" id="btnPullEmbed" class="btn btn-secondary">Tarik Model Embed</button>
+        </div>
+        <div id="settingsFeedback" class="muted-text" style="margin-top: 10px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Visualisasi Metrik Sistem &amp; Distribusi Korpus</h2>
+        <div class="grid-two">
+          <div class="chart-panel">
+            <h3>Efisiensi Query Cache Gateway</h3>
+            <div id="chartCacheDonut"></div>
+          </div>
+          <div class="chart-panel">
+            <h3>Perbandingan Skala Model Korpus</h3>
+            <div id="chartModelsBar"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-two">
+        <div class="card">
+          <div class="card-head">
+            <h2>Metrik Runtime &amp; Cache Gateway</h2>
+            <button type="button" id="btnRefreshHealth" class="btn btn-secondary">Refresh</button>
+          </div>
+          <div id="healthStatsGrid" class="stats-grid"></div>
+          <div style="margin-top: 14px;">
+            <button type="button" id="btnClearCache" class="btn btn-danger">Kosongkan Cache Query</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Arsitektur Full Hybrid RAG</h2>
+          <ul class="arch-list">
+            <li><strong>Go API Gateway + SSE:</strong> Streaming token real-time, per-IP rate limiter, TTL cache, dan pengaturan persisten di volume <code>/app/data</code>.</li>
+            <li><strong>Lean Python NLP + PDF/DOCX:</strong> Sastrawi, SymSpell, stopword query removal, Bigram TF-IDF, dan chunking overlap.</li>
+            <li><strong>Qdrant + Ollama Embedding:</strong> Korpus dokumen kerja otomatis diindeks ke Qdrant untuk Hybrid Search (Sparse + Dense RRF), sementara korpus 1 juta baris memakai Stage-2 Semantic Rerank.</li>
+            <li><strong>Siap VPS &amp; Demo UAS:</strong> Toggle ON/OFF Ollama live, filter sumber, dan tab evaluasi otomatis Hit@K &amp; MRR.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: EVALUATION & BENCHMARK -->
+    <section id="evalTab" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>Evaluasi &amp; Benchmark Otomatis Kualitas RAG</h2>
+          <div class="controls-row" style="margin-top: 0;">
+            <label class="checkbox-control">
+              <input type="checkbox" id="evalCompareOllama">
+              <span>Bandingkan juga dengan Ollama LLM (lebih lambat)</span>
+            </label>
+            <button type="button" id="btnRunEval" class="btn btn-primary">Jalankan Benchmark</button>
+          </div>
+        </div>
+        <label class="field-label" for="evalCasesInput">Dataset Uji JSON (Query &amp; Expected Keywords):</label>
+        <textarea id="evalCasesInput" rows="7"></textarea>
+        <p class="muted-text" style="margin-top: 6px;">Sesuaikan kata kunci uji dengan korpus aktif Anda (misal SOP/PDF yang baru diunggah atau berita Detik).</p>
+      </div>
+
+      <div id="evalLoading" class="card loading-box hidden">
+        <div class="spinner"></div>
+        <span>Menjalankan benchmark Hit@K, MRR, dan Grounding Sitasi...</span>
+      </div>
+
+      <div id="evalResults" class="hidden">
+        <div class="stats-grid-4" id="evalKpiGrid"></div>
+        <div class="card" style="margin-top: 16px;">
+          <h2>Visualisasi Hasil Benchmark</h2>
+          <div class="grid-two">
+            <div class="chart-panel">
+              <h3>Metrik Kualitas RAG (%)</h3>
+              <div id="chartEvalQuality"></div>
+            </div>
+            <div class="chart-panel">
+              <h3>Latensi Retrieval vs LLM per Kasus</h3>
+              <div id="chartEvalCases"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-top: 16px;">
+          <h2>Detail Hasil Per Kasus Uji</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Query</th>
+                  <th>Hit@K</th>
+                  <th>RR</th>
+                  <th>Skor Teratas</th>
+                  <th>Sitasi Valid</th>
+                  <th>Latensi (ms)</th>
+                  <th>Cuplikan Dokumen Teratas</th>
+                </tr>
+              </thead>
+              <tbody id="evalTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/charts.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
